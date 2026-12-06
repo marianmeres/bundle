@@ -9,8 +9,10 @@ Everything below is exported from `@marianmeres/bundle`. The CLI is a thin layer
 
 Bundles `root/entry` and its imports into one ES module with esbuild (`bundle: true`,
 `format: "esm"`, browser platform). Paths resolve against `process.cwd()`. Writes the
-output unless `skipWrite`, and with `hash` also the hashed copy and manifest. Progress
-goes to stderr; failures are logged (`Build failed: ...`) and rethrown.
+output unless `skipWrite`, and with `hash` also the hashed copy and manifest. With
+`stamp`, every listed file then gets `?v=<hash>` on its references to the bundle (rules
+in [docs/cli.md](docs/cli.md#--stamp)). Progress goes to stderr; failures are logged
+(`Build failed: ...`) and rethrown.
 
 **Parameters:**
 
@@ -20,10 +22,43 @@ goes to stderr; failures are logged (`Build failed: ...`) and rethrown.
 
 **Throws:** [`EntryNotFoundError`](#entrynotfounderror) when the entry file does not
 exist; `Error("Type checking failed")` on type errors with `strict`; the esbuild error
-when bundling fails.
+when bundling fails; an `Error` when a `stamp` file does not exist or holds no reference
+to the bundle, in which case nothing has been written.
 
 ```typescript
 const code = await build({ root: "example/src", outDir: "example/dist", strict: true });
+
+// also write "./dist/bundle.js?v=<hash>" into the page that loads the bundle
+await build({
+	root: "example/src",
+	outDir: "example/dist",
+	stamp: ["example/index.html"],
+});
+```
+
+---
+
+### `checkStamps(options?)`
+
+Checks that every `stamp` file references the bundle on disk at its current hash. Builds
+nothing and writes nothing: it reads `outDir/outFile`, hashes its bytes, and requires
+every reference in every file to carry `?v=<hash>`. This is the CLI's `--stamp-check`,
+meant for projects that commit both the bundle and the page. One line per file goes to
+stderr.
+
+**Parameters:**
+
+- `options` ([`BuildOptions`](#buildoptions), optional) — only `outDir`, `outFile` and
+  `stamp` are read, so the options of the build can be passed as they are.
+
+**Returns:** `Promise<void>`
+
+**Throws:** an `Error` (`Stamp check failed: ...`) when `stamp` is empty, the bundle does
+not exist, or any file is missing, holds no reference, or holds one that is not at the
+current hash. The message lists every problem found.
+
+```typescript
+await checkStamps({ outDir: "example/dist", stamp: ["example/index.html"] });
 ```
 
 ---
@@ -32,9 +67,9 @@ const code = await build({ root: "example/src", outDir: "example/dist", strict: 
 
 Watches `root` and every `watchDirs` entry recursively and calls `build()` on changes to
 `.ts`, `.tsx`, `.js` and `.jsx` files. Rebuilds are debounced (100 ms) and serialized:
-changes during a rebuild queue exactly one follow-up. Writes under `outDir` never trigger
-a rebuild. A failing rebuild is logged and watching continues. Does not build up front:
-call `build()` first.
+changes during a rebuild queue exactly one follow-up. Writes under `outDir` and to
+`stamp` files never trigger a rebuild. A failing rebuild is logged and watching
+continues. Does not build up front: call `build()` first.
 
 **Parameters:**
 
@@ -84,11 +119,13 @@ at or above `startDir`.
 
 ### `computeContentHash(code, len?)`
 
-SHA-256 of `code` (UTF-8) via Web Crypto, truncated.
+SHA-256 of `code` via Web Crypto, truncated. A string is hashed as UTF-8, so the text of
+a bundle and the bytes of the file it was written to give the same hash.
 
 **Parameters:**
 
-- `code` (string) — the exact text written to disk.
+- `code` (string | Uint8Array) — the exact text written to disk, or the bytes read back
+  from it.
 - `len` (number, optional) — hex characters to keep. Default: `DEFAULT_HASH_LENGTH` (8).
 
 **Returns:** `Promise<string>` — lowercase hex.
@@ -144,6 +181,7 @@ interface BuildOptions {
 	skipWrite?: boolean; // false — return the code, write nothing
 	hash?: boolean; // false — ignored with skipWrite
 	manifest?: string; // `${outFile}.manifest.json`
+	stamp?: string[]; // [] — files to stamp with ?v=<hash>; ignored with skipWrite
 }
 ```
 

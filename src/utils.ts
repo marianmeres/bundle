@@ -40,6 +40,14 @@ export interface BuildOptions {
 	 * with an unrelated `manifest.json` (e.g. a PWA web app manifest).
 	 */
 	manifest?: string;
+	/**
+	 * Files that load the bundle (typically a static HTML page), relative to
+	 * cwd. After the bundle is written, every quoted reference to it in each
+	 * file gets `?v=<hash>`, the hash being the one `hash` names files by. A
+	 * listed file that is missing or holds no reference fails the build before
+	 * anything is written. Has no effect with `skipWrite`. (default: [])
+	 */
+	stamp?: string[];
 }
 
 /**
@@ -57,6 +65,7 @@ export interface ResolvedBuildOptions {
 	skipWrite: boolean;
 	hash: boolean;
 	manifest: string;
+	stamp: string[];
 }
 
 /** Default source root directory */
@@ -94,6 +103,7 @@ export function resolveBuildOptions(options: BuildOptions = {}): ResolvedBuildOp
 		skipWrite: options.skipWrite ?? false,
 		hash: options.hash ?? false,
 		manifest: options.manifest ?? `${outFile}${DEFAULT_MANIFEST_SUFFIX}`,
+		stamp: options.stamp ?? [],
 	};
 }
 

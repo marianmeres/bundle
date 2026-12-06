@@ -1,5 +1,6 @@
 // Shared fixtures: throwaway projects in the OS temp dir.
 
+import { createHash } from "node:crypto";
 import {
 	mkdir,
 	mkdtemp,
@@ -62,6 +63,17 @@ export async function listDir(dir: string): Promise<string[]> {
 }
 
 export const read = (path: string): Promise<string> => readFile(path, "utf8");
+
+/**
+ * First 8 hex chars of the SHA-256 of a file's bytes: the hash scheme, computed
+ * without the code under test.
+ */
+export async function fileHash(path: string): Promise<string> {
+	return createHash("sha256")
+		.update(await readFile(path))
+		.digest("hex")
+		.slice(0, 8);
+}
 
 /** `build()` options pointing at a fixture: absolute paths, so cwd does not matter. */
 export function buildOpts(dir: string, extra: Record<string, unknown> = {}) {

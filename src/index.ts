@@ -7,6 +7,7 @@ export {
 	emitHashedOutputs,
 	insertHashIntoFileName,
 } from "./hash.ts";
+export { checkStamps } from "./stamp.ts";
 export { findTsconfig, typeCheck } from "./typecheck.ts";
 export {
 	type BuildOptions,

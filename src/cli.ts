@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { build, watchAndRebuild } from "./build.ts";
+import { checkStamps } from "./stamp.ts";
 import {
 	type BuildOptions,
 	DEFAULT_ENTRY_POINT,
@@ -27,6 +28,10 @@ Options:
   --minify, -m           Minify the output bundle
   --hash                 Also emit a content-hashed copy + manifest (cache-busting)
   --manifest <file>      Manifest file name (default: "<outfile>.manifest.json")
+  --stamp <file>         Write ?v=<hash> into the file's references to the bundle,
+                         e.g. the HTML page loading it (can be repeated)
+  --stamp-check          Build nothing: check that the --stamp files reference the
+                         bundle on disk at its current hash (exit 1 if not)
   --skip-write, -k       Print the bundle to stdout instead of writing a file
   --help, -h             Show this help message
 
@@ -36,6 +41,7 @@ Examples:
   npx @marianmeres/bundle --outdir ./public/js --watch
   npx @marianmeres/bundle --watch --watch-dir ../shared-lib -d ../utils
   npx @marianmeres/bundle --hash --minify
+  npx @marianmeres/bundle --outdir example/dist --stamp example/index.html
 
 Imports resolve the Node way (node_modules, package.json "imports", tsconfig
 "paths"). --strict needs a tsconfig.json at or above the entry's directory and
@@ -87,15 +93,38 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
 		);
 	}
 
-	// --hash produces files; --skip-write produces none. Rather than error, treat
-	// it as a no-op so piping still works — just warn (on stderr) that hashing
-	// was ignored.
+	const stampCheck = values["stamp-check"];
+
+	if (stampCheck && values.stamp.length === 0) {
+		return usageError(
+			"--stamp-check needs at least one --stamp <file> to check against the bundle.",
+		);
+	}
+
+	if (stampCheck && (skipWrite || values.watch)) {
+		return usageError(
+			`--stamp-check and ${skipWrite ? "--skip-write" : "--watch"} cannot be ` +
+				"used together. --stamp-check builds nothing: it only compares the " +
+				"--stamp files with the bundle on disk.",
+		);
+	}
+
+	// --hash and --stamp produce or change files; --skip-write writes none.
+	// Rather than error, treat them as no-ops so piping still works — just warn
+	// (on stderr) that they were ignored.
 	let hash = values.hash;
 	if (hash && skipWrite) {
 		console.error(
 			"Warning: --hash is ignored with --skip-write (no files are written).",
 		);
 		hash = false;
+	}
+	let stamp = values.stamp;
+	if (stamp.length > 0 && skipWrite) {
+		console.error(
+			"Warning: --stamp is ignored with --skip-write (no files are written).",
+		);
+		stamp = [];
 	}
 
 	const options: BuildOptions = {
@@ -109,7 +138,20 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
 		skipWrite,
 		hash,
 		manifest: values.manifest,
+		stamp,
 	};
+
+	// The one mode that does not build: the other build flags are accepted and
+	// ignored, so the check can be the build command plus this flag.
+	if (stampCheck) {
+		try {
+			await checkStamps(options);
+		} catch {
+			// checkStamps() logs its own failures
+			process.exitCode = 1;
+		}
+		return;
+	}
 
 	let code: string;
 	try {
@@ -156,6 +198,8 @@ function parse(argv: string[]) {
 			minify: { type: "boolean", short: "m", default: false },
 			hash: { type: "boolean", default: false },
 			manifest: { type: "string" },
+			stamp: { type: "string", multiple: true, default: [] },
+			"stamp-check": { type: "boolean", default: false },
 			"skip-write": { type: "boolean", short: "k", default: false },
 			help: { type: "boolean", short: "h", default: false },
 			// retired in the move from deno-build; known only to explain its removal

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import * as esbuild from "esbuild";
 import { emitHashedOutputs } from "./hash.ts";
+import { planStamps, resolveStampFiles } from "./stamp.ts";
 import { findTsconfig, typeCheck } from "./typecheck.ts";
 import {
 	type BuildOptions,
@@ -26,6 +27,8 @@ import {
  * @throws {EntryNotFoundError} if the entry point file does not exist
  * @throws Error if type checking fails (when `strict` is enabled)
  * @throws Error if bundling fails
+ * @throws Error if a `stamp` file does not exist or holds no reference to the
+ *   bundle (nothing is written then)
  * @example
  * ```ts
  * import { build } from "@marianmeres/bundle";
@@ -47,8 +50,18 @@ import {
  * ```
  */
 export async function build(options: BuildOptions = {}): Promise<string> {
-	const { root, entry, outDir, outFile, strict, minify, skipWrite, hash, manifest } =
-		resolveBuildOptions(options);
+	const {
+		root,
+		entry,
+		outDir,
+		outFile,
+		strict,
+		minify,
+		skipWrite,
+		hash,
+		manifest,
+		stamp,
+	} = resolveBuildOptions(options);
 
 	const cwd = process.cwd();
 	const entryPath = resolve(cwd, root, entry);
@@ -86,6 +99,10 @@ export async function build(options: BuildOptions = {}): Promise<string> {
 		}
 
 		if (!skipWrite) {
+			// Worked out before anything is written: a file that cannot be stamped
+			// fails the build while the previous bundle and its stamps still agree.
+			const stamps = await planStamps(resolveStampFiles(stamp), outPath, code);
+
 			await mkdir(outDirPath, { recursive: true });
 			await writeFile(outPath, code);
 			logLine(`  ✓ ${relative(cwd, outPath)}`, "green");
@@ -102,6 +119,15 @@ export async function build(options: BuildOptions = {}): Promise<string> {
 				for (const f of [hashedFile, manifestFile]) {
 					logLine(`  ✓ ${relative(cwd, f)}`, "green");
 				}
+			}
+
+			// Point the files that load the bundle at its new content. A file
+			// already at this hash is left alone, so a repeated build does not
+			// touch it.
+			for (const s of stamps) {
+				if (s.changed) await writeFile(s.file, s.text);
+				const note = s.changed ? "" : " (unchanged)";
+				logLine(`  ✓ ${relative(cwd, s.file)} ?v=${s.hash}${note}`, "green");
 			}
 		}
 
@@ -131,8 +157,8 @@ const RELEVANT_FILE = /\.(?:ts|tsx|js|jsx)$/;
  * in `watchDirs` (recursively). Rebuilds are debounced (100ms) to prevent
  * excessive builds during rapid file changes, and serialized so a rebuild
  * cannot start while a previous one is still running. Only `.ts`, `.tsx`, `.js`,
- * and `.jsx` files trigger rebuilds, and everything under `outDir` is ignored
- * to avoid feedback loops.
+ * and `.jsx` files trigger rebuilds, and everything under `outDir` and every
+ * `stamp` file is ignored to avoid feedback loops.
  *
  * Does not build up front: call {@link build} first (the CLI does).
  *
@@ -161,6 +187,9 @@ export async function watchAndRebuild(options: WatchOptions = {}): Promise<void>
 		const rel = relative(outDirPath, p);
 		return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 	};
+	// Same for the stamped files: a build writes them, so a stamped script in a
+	// watched directory would otherwise trigger a second build after every one.
+	const stampFiles = new Set(resolveStampFiles(opts.stamp));
 
 	console.error();
 	logLine(
@@ -218,7 +247,7 @@ export async function watchAndRebuild(options: WatchOptions = {}): Promise<void>
 			// filename can be null on some platforms; rebuild rather than miss a change
 			if (filename !== null) {
 				const p = resolve(dir, filename);
-				if (isInOutDir(p) || !RELEVANT_FILE.test(p)) return;
+				if (isInOutDir(p) || stampFiles.has(p) || !RELEVANT_FILE.test(p)) return;
 			}
 			clearTimeout(debounceTimeout);
 			debounceTimeout = setTimeout(triggerRebuild, 100);

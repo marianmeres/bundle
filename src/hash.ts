@@ -15,17 +15,21 @@ export const DEFAULT_HASH_LENGTH = 8;
  * The full digest is truncated to `len` hex chars.
  *
  * @param code - The exact text whose bytes should be hashed (e.g. the final,
- *   post-minify bundle). Hash the same bytes you write to disk.
+ *   post-minify bundle), or the bytes themselves (e.g. a bundle read back from
+ *   disk). Text is hashed as UTF-8. Hash the same bytes you write to disk.
  * @param len - Number of leading hex characters to keep (default
  *   {@link DEFAULT_HASH_LENGTH}).
  * @returns Lowercase hex string of length `len`.
  */
 export async function computeContentHash(
-	code: string,
+	code: string | Uint8Array,
 	len: number = DEFAULT_HASH_LENGTH,
 ): Promise<string> {
-	const bytes = new TextEncoder().encode(code);
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
+	const bytes = typeof code === "string" ? new TextEncoder().encode(code) : code;
+	// The cast: `Uint8Array` stays the public type (it reads the same in every
+	// TypeScript version), while the lib's BufferSource rules out shared memory.
+	const data = bytes as NodeJS.BufferSource;
+	const digest = await crypto.subtle.digest("SHA-256", data);
 	const hex = Array.from(new Uint8Array(digest))
 		.map((b) => b.toString(16).padStart(2, "0"))
 		.join("");

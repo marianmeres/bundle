@@ -41,3 +41,26 @@ the hash/manifest format are unchanged except as listed.
 - `typeCheck(entryPath, tsconfigPath?)` gained the optional config path; new
   `findTsconfig()`.
 - An entry that is a directory now throws `EntryNotFoundError`.
+
+## 1.1.0
+
+Additive: a build without the new flags behaves as in 1.0.0.
+
+**CLI**
+
+- New `--stamp <file>` (repeatable): after the bundle is written, every quoted reference
+  to it in the file gets `?v=<hash>`, the `--hash` hash. For a page served as a static
+  file, where nothing reads the `--hash` manifest. A stamp file that is missing or holds
+  no reference fails the build (exit 1) before anything is written. With `--skip-write`:
+  a warning, nothing stamped.
+- New `--stamp-check`: builds nothing; exits 1 unless every `--stamp` file references the
+  bundle on disk at its current hash. Exit 2 without `--stamp`, or with `--watch` or
+  `--skip-write`.
+- These two flags have no `deno-build` counterpart. Every `deno-build` flag still works
+  unchanged.
+
+**Library**
+
+- New `BuildOptions.stamp` (`string[]`) and `checkStamps()`.
+- `computeContentHash()` also accepts a `Uint8Array`.
+- `watchAndRebuild()` ignores changes to `stamp` files, as it ignores `outDir`.
