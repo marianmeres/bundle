@@ -49,7 +49,7 @@ docs/changes.md    behaviour changes per release (incl. the delta from deno-buil
 ## Before Making Changes
 
 - [ ] Behaviour change: update [docs/cli.md](./docs/cli.md), add a test, note it in
-  [docs/changes.md](./docs/changes.md)
+      [docs/changes.md](./docs/changes.md)
 - [ ] New flag: `parse()` + `USAGE` in cli.ts, `BuildOptions`, README options table
 - [ ] Watch tests must stop the watcher in `t.after` (a live watcher hangs the run)
 - [ ] `pnpm run ci`
